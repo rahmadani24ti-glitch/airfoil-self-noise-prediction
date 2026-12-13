@@ -1,16 +1,20 @@
+
 {
-    "model_name": "Tuned Random Forest",
-    "features": [
-        "Frequency",
-        "Angle_of_Attack",
-        "Chord_Length",
-        "Free_stream_velocity",
-        "Suction_side_displacement_thickness"
-    ],
-    "target": "Scaled_sound_pressure_level",
-    "metrics": {
-        "MAE": 1.2768026644517991,
-        "RMSE": 1.759956249766743,
-        "R2": 0.9381729756398642
-    }
+  "model_name": "RandomForestRegressor",
+  "features": [
+    "Frequency",
+    "Angle_of_Attack",
+    "Chord_Length",
+    "Free_stream_velocity",
+    "Suction_side_displacement_thickness"
+  ],
+  "target": "Scaled Sound Pressure Level",
+  "metrics": {
+    "MAE": null,
+    "RMSE": null,
+    "R2": null
+  },
+  "dataset": "Airfoil Self-Noise Dataset",
+  "test_size": 0.2,
+  "random_state": 42
 }
