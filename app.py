@@ -1,142 +1,278 @@
+
+import os
 import json
-from pathlib import Path
-
 import joblib
-import pandas as pd
+import gdown
 import streamlit as st
+import pandas as pd
 
-BASE_DIR = Path(__file__).resolve().parent
-ARTIFACT_DIR = BASE_DIR / "artifacts"
-MODEL_PATH = ARTIFACT_DIR / "airfoil_best_model.joblib"
-METADATA_PATH = ARTIFACT_DIR / "metadata.json"
-
+# =========================
+# CONFIGURATION
+# =========================
 st.set_page_config(
-    page_title="Airfoil Self-Noise Prediction",
-    page_icon="🔊",
-    layout="centered",
+    page_title="AeroSound | Airfoil Noise Prediction",
+    page_icon="✈️",
+    layout="wide"
 )
 
-FEATURE_CONFIG = {
-    "Frequency": {
-        "label": "Frequency (Hz)",
-        "default": 1000.0,
-        "min": 200.0,
-        "max": 20000.0,
-        "step": 100.0,
-        "help": "Frekuensi pengukuran dalam Hz.",
-    },
-    "Angle_of_Attack": {
-        "label": "Angle of Attack (degrees)",
-        "default": 5.0,
-        "min": 0.0,
-        "max": 25.0,
-        "step": 0.5,
-        "help": "Sudut serang airfoil dalam derajat.",
-    },
-    "Chord_Length": {
-        "label": "Chord Length (m)",
-        "default": 0.1524,
-        "min": 0.01,
-        "max": 0.30,
-        "step": 0.001,
-        "help": "Panjang chord airfoil dalam meter.",
-    },
-    "Free_stream_velocity": {
-        "label": "Free-stream Velocity (m/s)",
-        "default": 39.6,
-        "min": 20.0,
-        "max": 70.0,
-        "step": 0.1,
-        "help": "Kecepatan aliran bebas dalam m/s.",
-    },
-    "Suction_side_displacement_thickness": {
-        "label": "Suction-side Displacement Thickness (m)",
-        "default": 0.005,
-        "min": 0.0001,
-        "max": 0.02,
-        "step": 0.0001,
-        "help": "Ketebalan displacement sisi hisap dalam meter.",
-    },
+MODEL_FILE_ID = "1kc30jhb6tuh85E2my88LZUTWHxFdrnE4"
+MODEL_PATH = "model.joblib"
+METADATA_PATH = "metadata.json"
+
+FEATURES = [
+    "Frequency",
+    "Angle_of_Attack",
+    "Chord_Length",
+    "Free_stream_velocity",
+    "Suction_side_displacement_thickness"
+]
+
+# =========================
+# STYLE
+# =========================
+st.markdown("""
+<style>
+.stApp {
+    background: linear-gradient(135deg, #071426, #102b46);
+    color: #ffffff;
 }
+.block-container {
+    padding-top: 2rem;
+    max-width: 1150px;
+}
+h1, h2, h3, p, label {
+    color: #ffffff !important;
+}
+.hero {
+    padding: 30px;
+    border-radius: 18px;
+    background: linear-gradient(110deg, #12395b, #087e8b);
+    margin-bottom: 25px;
+}
+.metric-card {
+    background: #163653;
+    border: 1px solid #285477;
+    border-radius: 14px;
+    padding: 18px;
+    text-align: center;
+}
+.result {
+    background: #0c5965;
+    border-radius: 16px;
+    padding: 25px;
+    text-align: center;
+    margin-top: 20px;
+}
+div.stButton > button {
+    background: #12b8c5;
+    color: #062033;
+    border: none;
+    border-radius: 10px;
+    font-weight: bold;
+    width: 100%;
+    padding: 12px;
+}
+div.stButton > button:hover {
+    background: #55dce1;
+    color: #062033;
+}
+</style>
+""", unsafe_allow_html=True)
 
-
+# =========================
+# DOWNLOAD MODEL
+# =========================
 @st.cache_resource
-def load_model_and_metadata(model_file: str, metadata_file: str):
-    model = joblib.load(model_file)
-    with open(metadata_file, "r", encoding="utf-8") as file:
-        metadata = json.load(file)
-    return model, metadata
-
-
-st.title("🔊 Airfoil Self-Noise Prediction")
-st.write(
-    "Aplikasi ini memperkirakan **Scaled Sound Pressure Level** berdasarkan "
-    "lima parameter aerodinamika pada Airfoil Self-Noise Dataset."
-)
-st.info(
-    "Masukkan parameter airfoil, lalu tekan tombol prediksi untuk memperoleh "
-    "estimasi tingkat tekanan suara."
-)
-
-if not MODEL_PATH.is_file() or not METADATA_PATH.is_file():
-    st.error(
-        "File model atau metadata belum ditemukan. Pastikan struktur repository "
-        "berisi folder `artifacts` dengan `airfoil_best_model.joblib` dan `metadata.json`."
-    )
-    st.stop()
-
-try:
-    model, metadata = load_model_and_metadata(str(MODEL_PATH), str(METADATA_PATH))
-except json.JSONDecodeError:
-    st.error(
-        "Isi metadata.json bukan JSON yang valid. Buat ulang metadata.json dari "
-        "cell penyimpanan artifacts di Google Colab; jangan isi dengan kode Python."
-    )
-    st.stop()
-except Exception as error:
-    st.error(f"Gagal memuat model atau metadata: {error}")
-    st.stop()
-
-features = metadata.get("features", [])
-if not features:
-    st.error("Daftar fitur tidak ditemukan di metadata.json.")
-    st.stop()
-
-unknown_features = [feature for feature in features if feature not in FEATURE_CONFIG]
-if unknown_features:
-    st.error(f"Fitur berikut belum dikonfigurasi di aplikasi: {unknown_features}")
-    st.stop()
-
-st.subheader("Parameter input airfoil")
-with st.form("airfoil_prediction_form"):
-    input_values = {}
-    for feature in features:
-        config = FEATURE_CONFIG[feature]
-        input_values[feature] = st.number_input(
-            config["label"],
-            min_value=float(config["min"]),
-            max_value=float(config["max"]),
-            value=float(config["default"]),
-            step=float(config["step"]),
-            help=config["help"],
-            key=feature,
+def load_model():
+    if not os.path.exists(MODEL_PATH):
+        url = f"https://drive.google.com/uc?id={MODEL_FILE_ID}"
+        result = gdown.download(
+            url,
+            MODEL_PATH,
+            quiet=False,
+            fuzzy=True
         )
-    submitted = st.form_submit_button("Prediksi tingkat kebisingan", type="primary")
 
+        if result is None or not os.path.exists(MODEL_PATH):
+            raise RuntimeError(
+                "Model gagal diunduh. Periksa akses Google Drive."
+            )
+
+    if os.path.getsize(MODEL_PATH) < 1000:
+        raise RuntimeError("File model tidak valid atau terlalu kecil.")
+
+    return joblib.load(MODEL_PATH)
+
+
+@st.cache_data
+def load_metadata():
+    if os.path.exists(METADATA_PATH):
+        with open(METADATA_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+# =========================
+# HEADER
+# =========================
+st.markdown("""
+<div class="hero">
+    <h1>✈️ AeroSound</h1>
+    <h3>Airfoil Self-Noise Prediction System</h3>
+    <p>
+        Machine learning application to predict scaled sound pressure
+        level based on aerodynamic parameters.
+    </p>
+</div>
+""", unsafe_allow_html=True)
+
+# =========================
+# LOAD MODEL
+# =========================
+try:
+    model = load_model()
+    metadata = load_metadata()
+    st.success("Model berhasil dimuat.")
+except Exception as e:
+    st.error(f"Model tidak dapat dimuat: {e}")
+    st.info(
+        "Pastikan file model di Google Drive sudah dibagikan "
+        "dengan akses Anyone with the link."
+    )
+    st.stop()
+
+# =========================
+# MODEL INFORMATION
+# =========================
+st.subheader("Model Information")
+
+model_name = metadata.get(
+    "model_name",
+    type(model).__name__
+)
+
+st.markdown(
+    f"""
+    <div class="metric-card">
+        <h3>{model_name}</h3>
+        <p>Prediction Model</p>
+    </div>
+    """,
+    unsafe_allow_html=True
+)
+
+metrics = metadata.get("metrics", {})
+
+c1, c2, c3 = st.columns(3)
+
+for col, label, key in [
+    (c1, "MAE", "MAE"),
+    (c2, "RMSE", "RMSE"),
+    (c3, "R² Score", "R2")
+]:
+    value = metrics.get(key)
+    with col:
+        display = f"{value:.4f}" if isinstance(value, (int, float)) else "Belum tersedia"
+        st.markdown(
+            f"""
+            <div class="metric-card">
+                <h3>{label}</h3>
+                <h2>{display}</h2>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+st.divider()
+
+# =========================
+# INPUT FORM
+# =========================
+st.subheader("Enter Aerodynamic Parameters")
+st.write("Masukkan lima parameter berikut untuk mendapatkan hasil prediksi.")
+
+with st.form("prediction_form"):
+    col1, col2 = st.columns(2)
+
+    with col1:
+        frequency = st.number_input(
+            "Frequency (Hz)",
+            min_value=0.0,
+            value=1000.0,
+            step=100.0
+        )
+
+        angle = st.number_input(
+            "Angle of Attack (degrees)",
+            min_value=0.0,
+            value=5.0,
+            step=0.5
+        )
+
+        chord = st.number_input(
+            "Chord Length (m)",
+            min_value=0.0,
+            value=0.1,
+            step=0.01,
+            format="%.4f"
+        )
+
+    with col2:
+        velocity = st.number_input(
+            "Free Stream Velocity (m/s)",
+            min_value=0.0,
+            value=50.0,
+            step=1.0
+        )
+
+        thickness = st.number_input(
+            "Suction Side Displacement Thickness (m)",
+            min_value=0.0,
+            value=0.001,
+            step=0.0001,
+            format="%.5f"
+        )
+
+    submitted = st.form_submit_button("Predict Sound Pressure Level")
+
+# =========================
+# PREDICTION
+# =========================
 if submitted:
-    try:
-        input_frame = pd.DataFrame([input_values], columns=features)
-        prediction = float(model.predict(input_frame)[0])
-        st.success(f"Prediksi Scaled Sound Pressure Level: **{prediction:.3f} dB**")
-        st.caption("Hasil merupakan estimasi model Machine Learning, bukan pengukuran langsung.")
-    except Exception as error:
-        st.error(f"Prediksi gagal dilakukan: {error}")
+    if frequency <= 0 or chord <= 0 or velocity <= 0:
+        st.warning(
+            "Frequency, chord length, dan velocity harus lebih besar dari 0."
+        )
+    else:
+        input_data = pd.DataFrame(
+            [[frequency, angle, chord, velocity, thickness]],
+            columns=FEATURES
+        )
 
-with st.expander("Informasi model"):
-    st.write("Model:", metadata.get("model_name", "Tidak tersedia"))
-    metrics = metadata.get("metrics", {})
-    if metrics:
-        st.write("Metrik evaluasi pada data testing:")
-        st.json(metrics)
+        try:
+            prediction = model.predict(input_data)[0]
 
-st.caption("Proyek pembelajaran Machine Learning — Airfoil Self-Noise Dataset.")
+            st.markdown(
+                f"""
+                <div class="result">
+                    <h3>Prediction Result</h3>
+                    <h1>{prediction:.4f} dB</h1>
+                    <p>Predicted Scaled Sound Pressure Level</p>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+            st.subheader("Input Summary")
+            st.dataframe(input_data, use_container_width=True)
+
+        except Exception as e:
+            st.error(f"Prediction failed: {e}")
+
+# =========================
+# FOOTER
+# =========================
+st.divider()
+st.caption(
+    "AeroSound | Airfoil Self-Noise Prediction | Machine Learning Project"
+)
