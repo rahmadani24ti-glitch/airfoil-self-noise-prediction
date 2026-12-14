@@ -84,6 +84,40 @@ div[data-testid="stFormSubmitButton"] button { width: 100%; }
 .muted { color: #5B6B7F; font-size: 0.92rem; }
 .footer { text-align: center; color: #5B6B7F; font-size: 0.85rem;
   border-top: 1px solid #D8E0E9; margin-top: 40px; padding-top: 16px; }
+.stApp, header[data-testid="stHeader"] { background: #FFFFFF; }
+.stApp, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp li, .stApp label,
+.stApp table, .stApp th, .stApp td,
+div[data-testid="stMetric"] * { color: #111827; }
+.stApp input, .stApp div[data-baseweb="input"],
+.stApp div[data-baseweb="base-input"], .stApp input + div,
+div[data-testid="stNumberInput"] button {
+  background: #F3F4F6; color: #111827; -webkit-text-fill-color: #111827; }
+.stApp button[data-baseweb="tab"][aria-selected="true"] p { color: #075985; }
+div[data-testid="stFormSubmitButton"] button {
+  background: #075985; border: none; min-height: 46px; }
+.stApp div[data-testid="stFormSubmitButton"] button p {
+  color: #FFFFFF; font-weight: 600; }
+.stApp .hero p { color: #FFFFFF; }
+.stApp .muted, .stApp .value span, .stApp .footer { color: #374151; }
+.stApp, header[data-testid="stHeader"] { background: #F1F5F9; }
+.hero { background: linear-gradient(115deg, #0B2540, #075985);
+  padding: 40px 44px; border-radius: 20px; border-bottom: none;
+  box-shadow: 0 14px 30px rgba(11,37,64,.22); }
+.stApp .hero h1 { font-size: 2.8rem; letter-spacing: -.02em; }
+div[data-testid="stForm"] { padding: 26px; border-radius: 18px;
+  box-shadow: 0 6px 20px rgba(15,23,42,.06); }
+.stApp div[data-baseweb="tab-list"] { gap: 28px; }
+.stApp button[data-baseweb="tab"] p { font-size: 1.05rem; font-weight: 600; }
+.stApp .panel { background: #0B2540; border: none; border-radius: 18px;
+  padding: 32px 24px; box-shadow: 0 14px 30px rgba(11,37,64,.22); }
+.stApp .panel .muted { color: #D6E4F0; }
+.stApp .panel .value { color: #FFFFFF; font-size: 4rem; margin: 6px 0 10px; }
+.stApp .panel .value span { color: #7DD3E0; }
+div[data-testid="stFormSubmitButton"] button { border-radius: 10px;
+  min-height: 52px; margin-top: 8px; }
+div[data-testid="stFormSubmitButton"] button:hover { background: #0B2540; }
+@media (max-width: 640px) { .hero { padding: 28px 24px; }
+  .stApp .panel .value { font-size: 3rem; } }
 </style>
 """, unsafe_allow_html=True)
 
@@ -91,7 +125,7 @@ div[data-testid="stFormSubmitButton"] button { width: 100%; }
 def airfoil_image(angle):
     """Sketsa ilustratif airfoil yang miring sesuai angle of attack."""
     flow = "".join(
-        f'<path d="M10 {y} H390" stroke="#B7D9E4" stroke-width="1.5" '
+        f'<path d="M10 {y} H390" stroke="#4A7A9B" stroke-width="1.5" '
         'stroke-dasharray="10 8" fill="none"/>'
         for y in (25, 50, 130, 155)
     )
@@ -99,7 +133,7 @@ def airfoil_image(angle):
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180">'
         f'{flow}<g transform="rotate({angle} 200 90)">'
         '<path d="M80 90 C85 62 160 58 320 90 C200 100 90 108 80 90Z" '
-        'fill="#0B2540"/><path d="M80 90 H320" stroke="#2BB3C0" '
+        'fill="#FFFFFF"/><path d="M80 90 H320" stroke="#2BB3C0" '
         'stroke-width="1.5" stroke-dasharray="4 4"/></g></svg>'
     )
     encoded = base64.b64encode(svg.encode()).decode()
@@ -238,7 +272,7 @@ with tab_predict:
             name: f"{FEATURE_CONFIG[name]['label']} ({FEATURE_CONFIG[name]['unit']})"
             for name in features
         })
-        st.dataframe(table, hide_index=True)
+        st.table(table)
 
 # =====================================================
 # 6. EVALUASI
