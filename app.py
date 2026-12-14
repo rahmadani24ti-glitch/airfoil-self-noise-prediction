@@ -1,5 +1,4 @@
 import base64
-import html
 import json
 from pathlib import Path
 
@@ -10,356 +9,220 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-# =====================================================
-# 1. KONFIGURASI
-# =====================================================
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_FILE_ID = "1RUCtcyVuD04Ab8mJslAsChzeCUr8fer3"
 MODEL_PATH = BASE_DIR / "model.joblib"
 METADATA_PATH = BASE_DIR / "metadata.json"
 
-FEATURES = [
-    "Frequency",
-    "Angle_of_Attack",
-    "Chord_Length",
-    "Free_stream_velocity",
-    "Suction_side_displacement_thickness",
-]
-
-
-def field(label, unit, low, high, default, step, fmt, help_text):
-    return {
-        "label": label, "unit": unit, "min": low, "max": high,
-        "default": default, "step": step, "format": fmt, "help": help_text,
-    }
-
-
-FEATURE_CONFIG = {
-    "Frequency": field(
-        "Frequency", "Hz", 200.0, 20000.0, 1000.0, 100.0, "%.0f",
-        "Frekuensi suara yang dianalisis."),
-    "Angle_of_Attack": field(
-        "Angle of attack", "°", 0.0, 25.0, 5.0, 0.5, "%.1f",
-        "Sudut antara garis chord dan arah aliran udara."),
-    "Chord_Length": field(
-        "Chord length", "m", 0.01, 0.30, 0.1524, 0.001, "%.4f",
-        "Panjang airfoil dari tepi depan ke tepi belakang."),
-    "Free_stream_velocity": field(
-        "Free-stream velocity", "m/s", 20.0, 70.0, 39.6, 0.1, "%.1f",
-        "Kecepatan aliran udara bebas."),
-    "Suction_side_displacement_thickness": field(
-        "Displacement thickness (suction side)", "m",
-        0.0001, 0.02, 0.005, 0.0001, "%.4f",
-        "Ketebalan perpindahan lapisan batas di sisi hisap."),
+# nama: (label, satuan, min, max, default, step, format)
+CONFIG = {
+    "Frequency": ("Frekuensi", "Hz", 200.0, 20000.0, 1000.0, 100.0, "%.0f"),
+    "Angle_of_Attack": ("Angle of attack", "°", 0.0, 25.0, 5.0, 0.1, "%.1f"),
+    "Chord_Length": ("Chord length", "m", 0.0254, 0.3048, 0.1524, 0.0001, "%.4f"),
+    "Free_stream_velocity": ("Kecepatan aliran", "m/s", 20.0, 71.3, 39.6, 0.1, "%.1f"),
+    "Suction_side_displacement_thickness": (
+        "Displacement thickness", "m", 0.0004, 0.0585, 0.005, 0.0001, "%.4f"),
 }
+FEATURES = list(CONFIG)
+LOW, HIGH = 103.0, 141.0  # kira-kira rentang target di dataset
 
-# =====================================================
-# 2. HALAMAN DAN GAYA
-# =====================================================
-st.set_page_config(
-    page_title="AeroSound | Prediksi Kebisingan Airfoil",
-    page_icon="🔊",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
+st.set_page_config(page_title="AeroSound", page_icon="🔊", layout="wide",
+                   initial_sidebar_state="expanded")
 
-st.markdown("""
-<style>
+st.markdown("""<style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
-.stApp, .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
-.stApp input, .stApp button { font-family: 'IBM Plex Sans', sans-serif; }
-.block-container { max-width: 1120px; padding-top: 3.5rem; }
-.hero { background: #0B2540; border-radius: 14px; padding: 32px 36px;
-  margin-bottom: 20px; border-bottom: 4px solid #2BB3C0; }
-.stApp .hero h1 { color: #FFFFFF; font-size: 2.3rem; margin: 0; padding: 0; }
-.stApp .hero p { color: #C9DAEA; margin: 8px 0 0; max-width: 62ch; }
-div[data-testid="stForm"], div[data-testid="stMetric"] {
-  background: #FFFFFF; border: 1px solid #D8E0E9; border-radius: 12px; }
-div[data-testid="stMetric"] { padding: 16px 20px; }
-div[data-testid="stFormSubmitButton"],
-div[data-testid="stFormSubmitButton"] button { width: 100%; }
-.panel { background: #FFFFFF; border: 1px solid #D8E0E9;
-  border-radius: 12px; padding: 24px; text-align: center; }
-.panel img { width: 100%; max-width: 380px; }
-.value { font-size: 3.4rem; font-weight: 700; color: #0B2540; line-height: 1.2; }
-.value span { font-size: 1.3rem; color: #5B6B7F; margin-left: 6px; }
-.muted { color: #5B6B7F; font-size: 0.92rem; }
-.footer { text-align: center; color: #5B6B7F; font-size: 0.85rem;
-  border-top: 1px solid #D8E0E9; margin-top: 40px; padding-top: 16px; }
-.stApp, header[data-testid="stHeader"] { background: #FFFFFF; }
-.stApp, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp li, .stApp label,
-.stApp table, .stApp th, .stApp td,
-div[data-testid="stMetric"] * { color: #111827; }
-.stApp input, .stApp div[data-baseweb="input"],
-.stApp div[data-baseweb="base-input"], .stApp input + div,
-div[data-testid="stNumberInput"] button {
-  background: #F3F4F6; color: #111827; -webkit-text-fill-color: #111827; }
-.stApp button[data-baseweb="tab"][aria-selected="true"] p { color: #075985; }
-div[data-testid="stFormSubmitButton"] button {
-  background: #075985; border: none; min-height: 46px; }
-.stApp div[data-testid="stFormSubmitButton"] button p {
-  color: #FFFFFF; font-weight: 600; }
-.stApp .hero p { color: #FFFFFF; }
-.stApp .muted, .stApp .value span, .stApp .footer { color: #374151; }
+.stApp, .stApp p, .stApp h1, .stApp h2, .stApp h3, .stApp label, .stApp input,
+.stApp button { font-family: 'IBM Plex Sans', sans-serif; }
 .stApp, header[data-testid="stHeader"] { background: #F1F5F9; }
-.hero { background: linear-gradient(115deg, #0B2540, #075985);
-  padding: 40px 44px; border-radius: 20px; border-bottom: none;
-  box-shadow: 0 14px 30px rgba(11,37,64,.22); }
-.stApp .hero h1 { font-size: 2.8rem; letter-spacing: -.02em; }
-div[data-testid="stForm"] { padding: 26px; border-radius: 18px;
-  box-shadow: 0 6px 20px rgba(15,23,42,.06); }
-.stApp div[data-baseweb="tab-list"] { gap: 28px; }
-.stApp button[data-baseweb="tab"] p { font-size: 1.05rem; font-weight: 600; }
-.stApp .panel { background: #0B2540; border: none; border-radius: 18px;
-  padding: 32px 24px; box-shadow: 0 14px 30px rgba(11,37,64,.22); }
-.stApp .panel .muted { color: #D6E4F0; }
-.stApp .panel .value { color: #FFFFFF; font-size: 4rem; margin: 6px 0 10px; }
-.stApp .panel .value span { color: #7DD3E0; }
-div[data-testid="stFormSubmitButton"] button { border-radius: 10px;
-  min-height: 52px; margin-top: 8px; }
-div[data-testid="stFormSubmitButton"] button:hover { background: #0B2540; }
-@media (max-width: 640px) { .hero { padding: 28px 24px; }
-  .stApp .panel .value { font-size: 3rem; } }
-.hero { display: flex; align-items: center; justify-content: space-between;
-  gap: 24px; }
-.hero img { width: 42%; max-width: 380px; }
-.scale { position: relative; height: 10px; border-radius: 6px; margin: 18px 0 8px;
-  background: linear-gradient(90deg, #2BB3C0, #FACC15, #F97316); }
-.scale i { position: absolute; top: -5px; width: 6px; height: 20px;
-  margin-left: -3px; background: #FFFFFF; border-radius: 3px; }
-.ends { display: flex; justify-content: space-between; color: #D6E4F0;
-  font-size: .8rem; margin-bottom: 14px; }
-@media (max-width: 640px) { .hero img { display: none; } }
-</style>
-""", unsafe_allow_html=True)
+section[data-testid="stSidebar"] { background: #FFFFFF; border-right: 1px solid #DCE3EC; }
+.stApp, .stApp p, .stApp label, .stApp h2, .stApp h3 { color: #111827; }
+.block-container { max-width: 1200px; padding-top: 3.5rem; }
+.hero { background: linear-gradient(115deg,#081C33,#075985); border-radius: 20px;
+  padding: 28px 34px; margin-bottom: 18px; }
+.stApp .hero h1 { color: #FFF; margin: 0; padding: 0; font-size: 2.4rem; }
+.stApp .hero p { color: #E0F2FE; margin: 6px 0 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr));
+  gap: 14px; margin: 6px 0 18px; }
+.card { background: #FFF; border: 1px solid #DCE3EC; border-radius: 16px;
+  padding: 18px 20px; box-shadow: 0 6px 18px rgba(15,23,42,.06); }
+.card small { color: #475569; font-size: .85rem; }
+.card b { display: block; color: #0B2540; font-size: 1.8rem; }
+.card.main { background: #0B2540; }
+.card.main small { color: #BAE6FD; }
+.card.main b { color: #FFF; }
+.box { background: #FFF; border: 1px solid #DCE3EC; border-radius: 16px;
+  padding: 12px; text-align: center; }
+.box img { width: 100%; }
+.stApp button[kind="primary"] { background: #075985; border: none; }
+.stApp button[kind="primary"] p { color: #FFFFFF; }
+</style>""", unsafe_allow_html=True)
 
 
-def airfoil_image(angle):
-    """Sketsa ilustratif airfoil yang miring sesuai angle of attack."""
+def svg_image(body, view):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}">{body}</svg>'
+    data = base64.b64encode(svg.encode()).decode()
+    return f'<div class="box"><img alt="" src="data:image/svg+xml;base64,{data}"></div>'
+
+
+def airfoil(angle):
     flow = "".join(
-        f'<path d="M10 {y} H390" stroke="#4A7A9B" stroke-width="1.5" '
-        'stroke-dasharray="10 8" fill="none"/>'
-        for y in (25, 50, 130, 155)
-    )
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180">'
-        f'{flow}<g transform="rotate({angle} 200 90)">'
-        '<path d="M80 90 C85 62 160 58 320 90 C200 100 90 108 80 90Z" '
-        'fill="#FFFFFF"/><path d="M80 90 H320" stroke="#2BB3C0" '
-        'stroke-width="1.5" stroke-dasharray="4 4"/></g></svg>'
-    )
-    encoded = base64.b64encode(svg.encode()).decode()
-    return f'<img alt="Sketsa airfoil" src="data:image/svg+xml;base64,{encoded}">'
+        f'<path d="M10 {y}H390" stroke="#7DB7D1" stroke-dasharray="12 8"/>'
+        for y in (30, 60, 160, 190))
+    return svg_image(
+        f'{flow}<g transform="rotate({angle} 200 110)">'
+        '<path d="M70 110C76 74 170 70 330 110C200 124 82 134 70 110Z" fill="#0B2540"/>'
+        '<path d="M70 110H330" stroke="#2BB3C0" stroke-dasharray="5 4"/></g>',
+        "0 0 400 220")
 
 
-# =====================================================
-# 3. MODEL DAN METADATA
-# =====================================================
-def download_model():
-    if MODEL_PATH.exists() and MODEL_PATH.stat().st_size > 1024:
-        return
-    result = gdown.download(
-        url="https://drive.google.com/uc?id=" + MODEL_FILE_ID,
-        output=str(MODEL_PATH),
-        quiet=False,
-    )
-    if (result is None or not MODEL_PATH.exists()
-            or MODEL_PATH.stat().st_size <= 1024):
-        raise RuntimeError(
-            "Model gagal diunduh. Pastikan Google Drive diatur menjadi "
-            "Anyone with the link - Viewer."
-        )
-
-
-def load_metadata():
-    if not METADATA_PATH.exists():
-        return {
-            "model_name": "RandomForestRegressor",
-            "features": FEATURES,
-            "target": "Scaled Sound Pressure Level",
-            "dataset": "Airfoil Self-Noise Dataset",
-            "metrics": {},
-        }
-    with open(METADATA_PATH, "r", encoding="utf-8") as file:
-        return json.load(file)
+def gauge(value):
+    ratio = min(max((value - LOW) / (HIGH - LOW), 0), 1)
+    arc = 'd="M50 180A150 150 0 0 1 350 180" fill="none" stroke-width="26"'
+    return svg_image(
+        f'<path {arc} stroke="#E2E8F0"/>'
+        f'<path {arc} stroke="#0E7490" pathLength="100" '
+        f'stroke-dasharray="{ratio * 100:.1f} 100"/>'
+        '<g font-family="sans-serif" text-anchor="middle" fill="#0B2540">'
+        f'<text x="200" y="160" font-size="52" font-weight="700">{value:.1f}</text>'
+        '<text x="200" y="188" font-size="18">dB</text>'
+        f'<text x="50" y="212" font-size="15">{LOW:.0f}</text>'
+        f'<text x="350" y="212" font-size="15">{HIGH:.0f}</text></g>',
+        "0 0 400 220")
 
 
 @st.cache_resource(show_spinner=False)
 def load_model():
-    download_model()
-    return joblib.load(MODEL_PATH), load_metadata()
+    if not (MODEL_PATH.exists() and MODEL_PATH.stat().st_size > 1024):
+        gdown.download(url="https://drive.google.com/uc?id=" + MODEL_FILE_ID,
+                       output=str(MODEL_PATH), quiet=False)
+    if not (MODEL_PATH.exists() and MODEL_PATH.stat().st_size > 1024):
+        raise RuntimeError("Model gagal diunduh. Cek akses link Google Drive.")
+    metadata = {}
+    if METADATA_PATH.exists():
+        metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+    return joblib.load(MODEL_PATH), metadata
 
-
-# =====================================================
-# 4. HEADER
-# =====================================================
-st.markdown(
-    '<div class="hero"><div><h1>AeroSound</h1>'
-    '<p>Perkirakan tingkat kebisingan airfoil dari lima parameter '
-    'aerodinamika menggunakan Machine Learning.</p></div>'
-    f'{airfoil_image(10)}</div>',
-    unsafe_allow_html=True,
-)
 
 try:
     with st.spinner("Memuat model..."):
         model, metadata = load_model()
 except Exception as error:
     st.error(f"Gagal memuat model: {error}")
-    st.info(
-        "Pastikan Google Drive dapat diakses dan versi scikit-learn serta "
-        "NumPy sesuai dengan lingkungan saat model dilatih."
-    )
     st.stop()
 
 features = metadata.get("features", FEATURES)
-if (not isinstance(features, list) or not features
-        or any(name not in FEATURE_CONFIG for name in features)):
+if not features or any(f not in CONFIG for f in features):
     st.error("Daftar fitur dalam metadata.json tidak sesuai.")
     st.stop()
+labels = {f: f"{CONFIG[f][0]} ({CONFIG[f][1]})" for f in features}
 
-model_name = metadata.get("model_name", type(model).__name__)
-dataset_name = metadata.get("dataset", "Airfoil Self-Noise Dataset")
 
-tab_predict, tab_eval, tab_about = st.tabs(
-    ["Prediksi", "Evaluasi model", "Tentang"]
-)
+def style(chart):
+    return (chart.properties(width="container", height=340, background="#FFFFFF", padding=18)
+            .configure_axis(labelColor="#111827", titleColor="#111827",
+                            gridColor="#E5E7EB", labelLimit=260))
 
-# =====================================================
-# 5. PREDIKSI
-# =====================================================
-with tab_predict:
-    left, right = st.columns([1.15, 1], gap="large")
 
-    with left:
-        with st.form("airfoil_form"):
-            st.subheader("Parameter airfoil")
-            columns = st.columns(2)
-            input_values = {}
-            for index, name in enumerate(features):
-                config = FEATURE_CONFIG[name]
-                with columns[index % 2]:
-                    input_values[name] = st.number_input(
-                        f"{config['label']} ({config['unit']})",
-                        min_value=config["min"],
-                        max_value=config["max"],
-                        value=config["default"],
-                        step=config["step"],
-                        format=config["format"],
-                        help=config["help"],
-                    )
-            submitted = st.form_submit_button(
-                "Prediksi kebisingan", type="primary"
-            )
+with st.sidebar:
+    st.header("Parameter")
+    values = {}
+    for f in features:
+        label, unit, low, high, default, step, fmt = CONFIG[f]
+        values[f] = st.slider(labels[f], low, high, default, step, format=fmt, key=f)
 
-    with right:
-        prediction = None
-        input_data = pd.DataFrame([input_values], columns=features)
+    def reset():
+        for f in features:
+            st.session_state[f] = CONFIG[f][4]
 
-        if submitted:
-            try:
-                prediction = float(model.predict(input_data)[0])
-            except Exception as error:
-                st.error(f"Prediksi gagal dilakukan: {error}")
+    st.button("Kembalikan ke awal", on_click=reset)
 
-        if prediction is None:
-            value = "–"
-            note = "Isi parameter, lalu tekan Prediksi kebisingan."
-        else:
-            value = f"{prediction:.3f}"
-            note = "Estimasi model, bukan hasil pengukuran langsung."
+current = pd.DataFrame([values], columns=features)
+prediction = float(model.predict(current)[0])
 
-        sketch = airfoil_image(input_values.get("Angle_of_Attack", 0.0))
-        scale = ""
-        if prediction is not None:
-            position = min(max((prediction - 103) / 38 * 100, 0), 100)
-            scale = (
-                f'<div class="scale"><i style="left:{position:.1f}%"></i></div>'
-                '<div class="ends"><span>103 dB</span>'
-                '<span>rentang dataset</span><span>141 dB</span></div>'
-            )
+st.markdown('<div class="hero"><h1>AeroSound</h1><p>Dashboard prediksi kebisingan '
+            'airfoil. Geser parameter di samping, hasil berubah langsung.</p></div>',
+            unsafe_allow_html=True)
 
-        st.markdown(
-            f'<div class="panel">{sketch}'
-            '<div class="muted">Scaled Sound Pressure Level</div>'
-            f'<div class="value">{value}<span>dB</span></div>'
-            f'{scale}<div class="muted">{note}</div></div>',
-            unsafe_allow_html=True,
-        )
+history = st.session_state.setdefault("history", [])
+delta = f"{prediction - history[-1]['Prediksi (dB)']:+.2f} dB" if history else "–"
+mach = values.get("Free_stream_velocity", 0) / 340
+st.markdown(
+    '<div class="cards">'
+    f'<div class="card main"><small>Sound pressure level</small><b>{prediction:.2f} dB</b></div>'
+    f'<div class="card"><small>Selisih dari skenario tersimpan</small><b>{delta}</b></div>'
+    f'<div class="card"><small>Perkiraan Mach (suara 340 m/s)</small><b>{mach:.3f}</b></div>'
+    '</div>', unsafe_allow_html=True)
 
-    if prediction is not None:
-        if "Frequency" in features:
-            st.markdown("#### Kebisingan pada berbagai frekuensi")
-            sweep = pd.concat([input_data] * 80, ignore_index=True)
-            sweep["Frequency"] = np.geomspace(200, 20000, 80)
-            curve = pd.DataFrame({
-                "f": sweep["Frequency"], "spl": model.predict(sweep[features])
-            })
-            x = alt.X("f:Q", title="Frekuensi (Hz)",
-                      scale=alt.Scale(type="log", domain=[200, 20000]))
-            y = alt.Y("spl:Q", title="Tingkat kebisingan (dB)",
-                      scale=alt.Scale(zero=False))
-            line = alt.Chart(curve).mark_line(
-                color="#075985", strokeWidth=3).encode(x=x, y=y)
-            point = alt.Chart(pd.DataFrame({
-                "f": [input_values["Frequency"]], "spl": [prediction]
-            })).mark_point(
-                size=180, filled=True, color="#E8590C", opacity=1
-            ).encode(x=x, y=y)
-            chart = (line + point).properties(
-                width="container", height=320, background="#FFFFFF",
-                padding=18,
-            ).configure_axis(
-                labelColor="#111827", titleColor="#111827",
-                gridColor="#E5E7EB", labelFontSize=12, titleFontSize=13,
-            )
-            st.altair_chart(chart, theme=None)
-            st.caption(
-                "Titik oranye adalah inputmu. Parameter lain dibuat tetap."
-            )
+tab_main, tab_analysis, tab_batch, tab_model = st.tabs(
+    ["Ringkasan", "Analisis parameter", "Prediksi dari CSV", "Model"])
 
-        st.markdown("#### Parameter yang digunakan")
-        table = input_data.rename(columns={
-            name: f"{FEATURE_CONFIG[name]['label']} ({FEATURE_CONFIG[name]['unit']})"
-            for name in features
-        })
-        st.table(table)
+with tab_main:
+    left, right = st.columns(2)
+    left.markdown(gauge(prediction), unsafe_allow_html=True)
+    right.markdown(airfoil(values.get("Angle_of_Attack", 0)), unsafe_allow_html=True)
+    if st.button("Simpan skenario ini", type="primary"):
+        history.append({**{labels[f]: values[f] for f in features},
+                        "Prediksi (dB)": round(prediction, 3)})
+        st.rerun()
+    if history:
+        table = pd.DataFrame(history)
+        st.subheader("Skenario tersimpan")
+        st.dataframe(table, hide_index=True)
+        st.download_button("Unduh CSV", table.to_csv(index=False),
+                           "skenario.csv", "text/csv")
 
-# =====================================================
-# 6. EVALUASI
-# =====================================================
-with tab_eval:
+with tab_analysis:
+    chosen = st.selectbox("Parameter yang divariasikan", features,
+                          format_func=labels.get)
+    low, high = CONFIG[chosen][2], CONFIG[chosen][3]
+    sweep = pd.concat([current] * 80, ignore_index=True)
+    sweep[chosen] = np.linspace(low, high, 80)
+    if chosen == "Frequency":
+        sweep[chosen] = np.geomspace(low, high, 80)
+    curve = pd.DataFrame({"x": sweep[chosen], "y": model.predict(sweep)})
+    x = alt.X("x:Q", title=labels[chosen], scale=alt.Scale(
+        type="log" if chosen == "Frequency" else "linear", domain=[low, high]))
+    y = alt.Y("y:Q", title="Prediksi (dB)", scale=alt.Scale(zero=False))
+    line = alt.Chart(curve).mark_line(color="#075985", strokeWidth=3).encode(
+        x=x, y=y, tooltip=["x", "y"])
+    dot = alt.Chart(pd.DataFrame({"x": [values[chosen]], "y": [prediction]})
+                    ).mark_point(size=200, filled=True, color="#E8590C",
+                                 opacity=1).encode(x=x, y=y)
+    st.altair_chart(style(line + dot), theme=None)
+    best = curve.loc[curve["y"].idxmin()]
+    st.info(f"Dengan parameter lain tetap, prediksi terendah {best['y']:.2f} dB "
+            f"pada {labels[chosen]} = {best['x']:.4g}.")
+
+with tab_batch:
+    st.write("Unggah CSV dengan nama kolom seperti pada template.")
+    st.download_button("Unduh template", current.to_csv(index=False),
+                       "template.csv", "text/csv")
+    upload = st.file_uploader("File CSV", type="csv")
+    if upload:
+        try:
+            data = pd.read_csv(upload)
+            data["Prediksi_dB"] = model.predict(data[features])
+            st.dataframe(data, hide_index=True)
+            st.download_button("Unduh hasil", data.to_csv(index=False),
+                               "hasil_prediksi.csv", "text/csv")
+        except Exception as error:
+            st.error(f"File tidak bisa diproses: {error}. Samakan kolom dan "
+                     "isinya dengan template.")
+
+with tab_model:
+    st.subheader(metadata.get("model_name", type(model).__name__))
+    st.caption(metadata.get("dataset", "Airfoil Self-Noise Dataset"))
     metrics = metadata.get("metrics", {})
-    if isinstance(metrics, dict) and metrics:
-        for column, (name, score) in zip(
-            st.columns(len(metrics)), metrics.items()
-        ):
-            try:
-                column.metric(name, f"{float(score):.4f}")
-            except (ValueError, TypeError):
-                column.metric(name, str(score))
+    if metrics:
+        for column, (name, score) in zip(st.columns(len(metrics)), metrics.items()):
+            column.metric(name, f"{score:.4f}" if isinstance(score, float) else str(score))
     else:
         st.info("Metrik evaluasi belum tersedia di metadata.json.")
-
-# =====================================================
-# 7. TENTANG
-# =====================================================
-with tab_about:
-    st.write(
-        "AeroSound memprediksi tingkat kebisingan yang dihasilkan airfoil "
-        "berdasarkan parameter berikut:"
-    )
-    st.markdown(
-        "\n".join(f"- {FEATURE_CONFIG[name]['label']}" for name in features)
-    )
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Algoritma", model_name)
-    col2.metric("Jumlah fitur", len(features))
-    col3.metric("Dataset", "Airfoil Self-Noise")
-    st.caption(f"Sumber data: {dataset_name}")
-
-st.markdown(
-    f'<div class="footer">AeroSound, proyek Machine Learning. '
-    f'Model: {html.escape(str(model_name))}</div>',
-    unsafe_allow_html=True,
-)
+    importance = getattr(model, "feature_importances_", None)
+    if importance is not None:
+        frame = pd.DataFrame({"Parameter": [labels[f] for f in features],
+                              "Pengaruh": importance})
+        st.subheader("Pengaruh tiap parameter pada model")
+        st.altair_chart(style(alt.Chart(frame).mark_bar(color="#0E7490").encode(
+            x="Pengaruh:Q", y=alt.Y("Parameter:N", sort="-x", title=None))),
+            theme=None)
