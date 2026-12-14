@@ -3,8 +3,10 @@ import html
 import json
 from pathlib import Path
 
+import altair as alt
 import gdown
 import joblib
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -118,6 +120,16 @@ div[data-testid="stFormSubmitButton"] button { border-radius: 10px;
 div[data-testid="stFormSubmitButton"] button:hover { background: #0B2540; }
 @media (max-width: 640px) { .hero { padding: 28px 24px; }
   .stApp .panel .value { font-size: 3rem; } }
+.hero { display: flex; align-items: center; justify-content: space-between;
+  gap: 24px; }
+.hero img { width: 42%; max-width: 380px; }
+.scale { position: relative; height: 10px; border-radius: 6px; margin: 18px 0 8px;
+  background: linear-gradient(90deg, #2BB3C0, #FACC15, #F97316); }
+.scale i { position: absolute; top: -5px; width: 6px; height: 20px;
+  margin-left: -3px; background: #FFFFFF; border-radius: 3px; }
+.ends { display: flex; justify-content: space-between; color: #D6E4F0;
+  font-size: .8rem; margin-bottom: 14px; }
+@media (max-width: 640px) { .hero img { display: none; } }
 </style>
 """, unsafe_allow_html=True)
 
@@ -181,13 +193,13 @@ def load_model():
 # =====================================================
 # 4. HEADER
 # =====================================================
-st.markdown("""
-<div class="hero">
-<h1>AeroSound</h1>
-<p>Perkirakan tingkat kebisingan airfoil (Scaled Sound Pressure Level)
-dari lima parameter aerodinamika menggunakan Machine Learning.</p>
-</div>
-""", unsafe_allow_html=True)
+st.markdown(
+    '<div class="hero"><div><h1>AeroSound</h1>'
+    '<p>Perkirakan tingkat kebisingan airfoil dari lima parameter '
+    'aerodinamika menggunakan Machine Learning.</p></div>'
+    f'{airfoil_image(10)}</div>',
+    unsafe_allow_html=True,
+)
 
 try:
     with st.spinner("Memuat model..."):
@@ -258,15 +270,54 @@ with tab_predict:
             note = "Estimasi model, bukan hasil pengukuran langsung."
 
         sketch = airfoil_image(input_values.get("Angle_of_Attack", 0.0))
+        scale = ""
+        if prediction is not None:
+            position = min(max((prediction - 103) / 38 * 100, 0), 100)
+            scale = (
+                f'<div class="scale"><i style="left:{position:.1f}%"></i></div>'
+                '<div class="ends"><span>103 dB</span>'
+                '<span>rentang dataset</span><span>141 dB</span></div>'
+            )
+
         st.markdown(
             f'<div class="panel">{sketch}'
             '<div class="muted">Scaled Sound Pressure Level</div>'
             f'<div class="value">{value}<span>dB</span></div>'
-            f'<div class="muted">{note}</div></div>',
+            f'{scale}<div class="muted">{note}</div></div>',
             unsafe_allow_html=True,
         )
 
     if prediction is not None:
+        if "Frequency" in features:
+            st.markdown("#### Kebisingan pada berbagai frekuensi")
+            sweep = pd.concat([input_data] * 80, ignore_index=True)
+            sweep["Frequency"] = np.geomspace(200, 20000, 80)
+            curve = pd.DataFrame({
+                "f": sweep["Frequency"], "spl": model.predict(sweep[features])
+            })
+            x = alt.X("f:Q", title="Frekuensi (Hz)",
+                      scale=alt.Scale(type="log", domain=[200, 20000]))
+            y = alt.Y("spl:Q", title="Tingkat kebisingan (dB)",
+                      scale=alt.Scale(zero=False))
+            line = alt.Chart(curve).mark_line(
+                color="#075985", strokeWidth=3).encode(x=x, y=y)
+            point = alt.Chart(pd.DataFrame({
+                "f": [input_values["Frequency"]], "spl": [prediction]
+            })).mark_point(
+                size=180, filled=True, color="#E8590C", opacity=1
+            ).encode(x=x, y=y)
+            chart = (line + point).properties(
+                width="container", height=320, background="#FFFFFF",
+                padding=18,
+            ).configure_axis(
+                labelColor="#111827", titleColor="#111827",
+                gridColor="#E5E7EB", labelFontSize=12, titleFontSize=13,
+            )
+            st.altair_chart(chart, theme=None)
+            st.caption(
+                "Titik oranye adalah inputmu. Parameter lain dibuat tetap."
+            )
+
         st.markdown("#### Parameter yang digunakan")
         table = input_data.rename(columns={
             name: f"{FEATURE_CONFIG[name]['label']} ({FEATURE_CONFIG[name]['unit']})"
